@@ -12,15 +12,17 @@ description: >-
 
 # YouTube Transcript
 
-Erstellt ein Text-Transkript eines YouTube-Videos. Es werden zwei Wege probiert,
-in dieser Reihenfolge:
+Erstellt ein Text-Transkript eines YouTube-Videos. Es werden drei Wege
+probiert, in dieser Reihenfolge:
 
-1. **Untertitel abrufen** (schnell, kein Download): Falls das Video bereits
-   Untertitel/Captions hat (manuell erstellt oder automatisch generiert), werden
-   diese über `youtube-transcript-api` geholt.
-2. **Audio + Whisper** (Fallback): Falls keine Untertitel verfügbar sind, wird
-   die Audiospur mit `yt-dlp` heruntergeladen und lokal mit OpenAI **Whisper**
-   transkribiert.
+1. **Untertitel via `youtube-transcript-api`** (schnell, kein Download): Falls
+   das Video Untertitel/Captions hat (manuell oder automatisch generiert).
+2. **Untertitel via `yt-dlp`** (Fallback): Lädt die Untertitel über einen
+   alternativen Player-Client (Standard: `android`). Das umgeht meist die
+   YouTube-IP-Sperre, die Weg 1 auf Cloud-/Rechenzentrum-IPs trifft.
+3. **Audio + Whisper** (letzter Fallback): Falls gar keine Untertitel verfügbar
+   sind, wird die Audiospur mit `yt-dlp` heruntergeladen und lokal mit OpenAI
+   **Whisper** transkribiert (benötigt `ffmpeg` + `openai-whisper`).
 
 ## Verwendung
 
@@ -43,6 +45,8 @@ Nützliche Optionen:
   Rechenzentrum-Umgebungen**, in denen YouTube die IP sperrt (siehe unten).
 - `--cookies cookies.txt` — Pfad zu exportierten Cookies (Netscape-Format) für
   `yt-dlp`, um Bot-Prüfungen/Alterssperren zu umgehen.
+- `--player-client android` — yt-dlp-Player-Client (Standard: `android`). Bei
+  DRM-/Format-Fehlern `web`, `ios` oder `tv` probieren.
 
 ## Ablauf für den Assistenten
 
@@ -67,17 +71,20 @@ Nützliche Optionen:
 ## Wichtig: YouTube-IP-Sperren in Cloud-Umgebungen
 
 YouTube blockiert Anfragen von Rechenzentrums-/Cloud-IPs (AWS, GCP, Azure, auch
-Claude Code on the web). Dann schlagen **beide** Wege fehl:
-`RequestBlocked/IpBlocked` beim Untertitel-Abruf bzw. `HTTP Error 403: Forbidden`
-bei `yt-dlp`. Das ist kein Fehler im Skript.
+Claude Code on the web). Dann scheitert Weg 1 (`youtube-transcript-api`) mit
+`RequestBlocked/IpBlocked` und ein normaler `yt-dlp`-Download mit
+`HTTP Error 403: Forbidden`. Das ist kein Fehler im Skript.
 
-Abhilfe:
-- **Lokal ausführen**: Auf einem normalen Heim-/Büro-Anschluss funktioniert das
-  Skill in der Regel ohne weitere Konfiguration.
-- **Proxy verwenden**: In der Cloud einen Residential-/rotierenden Proxy über
-  `--proxy` durchreichen (Webshare, Bright Data o. ä.).
+Deshalb versucht das Skript automatisch Weg 2 (`yt-dlp`-Untertitel über den
+`android`-Player-Client) — dieser umgeht die IP-Sperre in der Praxis meistens,
+auch ohne Proxy. Falls es dennoch nicht klappt:
+- **Lokal ausführen**: Auf einem normalen Heim-/Büro-Anschluss läuft das Skill
+  in der Regel ohne weitere Konfiguration.
+- **Anderer Player-Client**: `--player-client web` / `ios` / `tv` probieren.
+- **Proxy verwenden**: Residential-/rotierenden Proxy über `--proxy`
+  durchreichen (Webshare, Bright Data o. ä.).
 - **Cookies verwenden**: `--cookies cookies.txt` (aus dem Browser exportiert)
-  hilft beim `yt-dlp`-Weg gegen Bot-Prüfungen.
+  gegen Bot-Prüfungen/Alterssperren.
 
 ## Hinweise
 
