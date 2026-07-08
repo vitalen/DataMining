@@ -39,6 +39,10 @@ Nützliche Optionen:
   Fallback (Standard: `base`; größer = genauer, aber langsamer).
 - `--force-whisper` — Untertitel überspringen und immer Audio transkribieren
   (z. B. wenn die Auto-Captions schlecht sind).
+- `--proxy http://user:pass@host:port` — HTTP(S)-Proxy. **Nötig in Cloud-/
+  Rechenzentrum-Umgebungen**, in denen YouTube die IP sperrt (siehe unten).
+- `--cookies cookies.txt` — Pfad zu exportierten Cookies (Netscape-Format) für
+  `yt-dlp`, um Bot-Prüfungen/Alterssperren zu umgehen.
 
 ## Ablauf für den Assistenten
 
@@ -59,6 +63,21 @@ Nützliche Optionen:
    Download + die Transkription je nach Videolänge und Modellgröße einige
    Minuten dauern kann. Für lange Videos ggf. `--whisper-model base` (schnell)
    vorschlagen.
+
+## Wichtig: YouTube-IP-Sperren in Cloud-Umgebungen
+
+YouTube blockiert Anfragen von Rechenzentrums-/Cloud-IPs (AWS, GCP, Azure, auch
+Claude Code on the web). Dann schlagen **beide** Wege fehl:
+`RequestBlocked/IpBlocked` beim Untertitel-Abruf bzw. `HTTP Error 403: Forbidden`
+bei `yt-dlp`. Das ist kein Fehler im Skript.
+
+Abhilfe:
+- **Lokal ausführen**: Auf einem normalen Heim-/Büro-Anschluss funktioniert das
+  Skill in der Regel ohne weitere Konfiguration.
+- **Proxy verwenden**: In der Cloud einen Residential-/rotierenden Proxy über
+  `--proxy` durchreichen (Webshare, Bright Data o. ä.).
+- **Cookies verwenden**: `--cookies cookies.txt` (aus dem Browser exportiert)
+  hilft beim `yt-dlp`-Weg gegen Bot-Prüfungen.
 
 ## Hinweise
 

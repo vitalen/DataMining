@@ -41,31 +41,47 @@ def _seconds_to_srt_time(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
-def _fetch_captions(video_id: str, languages):
+def _fetch_captions(video_id: str, languages, proxy=None):
     """Holt Untertitel als Liste von Segmenten [{text, start, duration}].
 
     Unterstützt sowohl die ältere (0.6.x, statisch) als auch die neuere
-    (1.x, instanzbasiert) API von youtube-transcript-api.
+    (1.x, instanzbasiert) API von youtube-transcript-api. Ein optionaler
+    HTTP(S)-Proxy hilft, YouTube-IP-Sperren (z. B. auf Cloud-IPs) zu umgehen.
     """
     from youtube_transcript_api import YouTubeTranscriptApi
 
     # Ältere API (0.6.x): statische Methode get_transcript.
     if hasattr(YouTubeTranscriptApi, "get_transcript"):
-        raw = YouTubeTranscriptApi.get_transcript(video_id, languages=list(languages))
+        kwargs = {"languages": list(languages)}
+        if proxy:
+            kwargs["proxies"] = {"http": proxy, "https": proxy}
+        raw = YouTubeTranscriptApi.get_transcript(video_id, **kwargs)
         return [
             {"text": s["text"], "start": s["start"], "duration": s["duration"]}
             for s in raw
         ]
 
     # Neuere API (>=1.0): instanzbasiert mit .fetch().
-    fetched = YouTubeTranscriptApi().fetch(video_id, languages=list(languages))
+    api_kwargs = {}
+    if proxy:
+        from youtube_transcript_api.proxies import GenericProxyConfig
+
+        api_kwargs["proxy_config"] = GenericProxyConfig(
+            http_url=proxy, https_url=proxy
+        )
+    fetched = YouTubeTranscriptApi(**api_kwargs).fetch(
+        video_id, languages=list(languages)
+    )
     return [
         {"text": s.text, "start": s.start, "duration": s.duration} for s in fetched
     ]
 
 
-def _download_audio(video_id: str, workdir: Path) -> Path:
-    """Lädt die beste Audiospur via yt-dlp und gibt den Dateipfad zurück."""
+def _download_audio(video_id: str, workdir: Path, proxy=None, cookies=None) -> Path:
+    """Lädt die beste Audiospur via yt-dlp und gibt den Dateipfad zurück.
+
+    proxy/cookies helfen, YouTube-Bot-Prüfungen und IP-Sperren zu umgehen.
+    """
     import yt_dlp
 
     outtmpl = str(workdir / "%(id)s.%(ext)s")
@@ -82,6 +98,10 @@ def _download_audio(video_id: str, workdir: Path) -> Path:
             }
         ],
     }
+    if proxy:
+        ydl_opts["proxy"] = proxy
+    if cookies:
+        ydl_opts["cookiefile"] = cookies
     url = f"https://www.youtube.com/watch?v={video_id}"
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.download([url])
@@ -122,11 +142,13 @@ def format_output(segments, fmt: str) -> str:
     return " ".join(seg["text"].strip() for seg in segments).strip()
 
 
-def transcribe(video_id, languages, force_whisper, whisper_model):
+def transcribe(
+    video_id, languages, force_whisper, whisper_model, proxy=None, cookies=None
+):
     """Gibt (segments, source) zurück. source: 'captions' oder 'whisper'."""
     if not force_whisper:
         try:
-            segments = _fetch_captions(video_id, languages)
+            segments = _fetch_captions(video_id, languages, proxy=proxy)
             if segments:
                 return segments, "captions"
         except Exception as exc:  # noqa: BLE001
@@ -139,7 +161,7 @@ def transcribe(video_id, languages, force_whisper, whisper_model):
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         print("[info] Lade Audio herunter ...", file=sys.stderr)
-        audio_path = _download_audio(video_id, workdir)
+        audio_path = _download_audio(video_id, workdir, proxy=proxy, cookies=cookies)
         print(
             f"[info] Transkribiere mit Whisper (Modell: {whisper_model}) ...",
             file=sys.stderr,
@@ -177,6 +199,22 @@ def main():
         action="store_true",
         help="Untertitel überspringen und immer Audio transkribieren",
     )
+    parser.add_argument(
+        "--proxy",
+        default=None,
+        help=(
+            "HTTP(S)-Proxy-URL (z. B. http://user:pass@host:port). Nötig, wenn "
+            "YouTube die IP sperrt (typisch in Cloud-/Rechenzentrum-Umgebungen)."
+        ),
+    )
+    parser.add_argument(
+        "--cookies",
+        default=None,
+        help=(
+            "Pfad zu einer cookies.txt (Netscape-Format) für yt-dlp, um "
+            "Bot-Prüfungen/Alterssperren zu umgehen."
+        ),
+    )
     args = parser.parse_args()
 
     try:
@@ -187,7 +225,12 @@ def main():
 
     try:
         segments, source = transcribe(
-            video_id, args.languages, args.force_whisper, args.whisper_model
+            video_id,
+            args.languages,
+            args.force_whisper,
+            args.whisper_model,
+            proxy=args.proxy,
+            cookies=args.cookies,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"Fehler bei der Transkription: {exc}", file=sys.stderr)
